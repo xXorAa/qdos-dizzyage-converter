@@ -1,0 +1,20 @@
+# QDOS build artifacts
+/QDOS/.qdos-build/
+/QDOS/.dizzy_cachetool
+/QDOS/.dizzy_gscompile
+/QDOS/player.o
+/QDOS/dizzy_pak
+/QDOS/dizzy_map
+/QDOS/dizzy_gscheck
+/QDOS/dizzy_pakfile
+/QDOS/dizzyage.zip
+/QDOS/dizzy_pak.zip
+/QDOS/dizzy_map.zip
+/QDOS/dizzy_gscheck.zip
+/QDOS/dizzy_below_qdos.zip
+/QDOS/.dizzy-pak.*/
+/QDOS/.dizzy-zip.*/
+
+# WIN images and converter staging directories can be created anywhere.
+*.win
+.dizzy-build.*/
