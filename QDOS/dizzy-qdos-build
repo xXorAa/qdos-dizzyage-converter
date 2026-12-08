@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'HELP'
+Convert an original DizzyAGE PAK to a bootable QDOS WIN image.
+
+Usage: dizzy-qdos-build PAK -o WIN [OPTIONS]
+
+  -o, --output WIN    Output WIN image
+  --ptr-dir DIR       Directory containing ptr_gen, wman and hot_rext
+  --size MIB          Exact image size (default: automatic, at least 8 MiB)
+  --bytecode-only     Omit ahead-of-time 68000 script blocks
+  --force             Replace an existing output image
+  -h, --help          Show this help
+HELP
+}
+
+argument_error() {
+    printf 'dizzy-qdos-build: %s\nRun dizzy-qdos-build --help for usage.\n' "$1" >&2
+    exit 2
+}
+
+fail() {
+    printf 'dizzy-qdos-build: %s\n' "$1" >&2
+    exit 1
+}
+
+pak=
+output=
+requested_size=
+unset pointer_dir
+bytecode_args=()
+force=false
+positional_only=false
+while (( $# )); do
+    arg=$1
+    shift
+    if "$positional_only" || [[ $arg != -?* ]]; then
+        [[ -z $pak ]] || argument_error 'expected one input PAK'
+        pak=$arg
+        continue
+    fi
+
+    option=${arg%%=*}
+    if [[ $arg == -o?* && $arg != -o=* ]]; then
+        option=-o
+        arg="-o=${arg:2}"
+    fi
+    case $option in
+        -o|--output|--ptr-dir|--size)
+            if [[ $arg == *=* ]]; then
+                value=${arg#*=}
+            else
+                (( $# )) || argument_error "$option needs a value"
+                value=$1
+                shift
+            fi
+            case $option in
+                -o|--output) output=$value ;;
+                --ptr-dir) pointer_dir=$value ;;
+                --size)
+                    if [[ ! $value =~ ^[+]?0*([1-9][0-9]{0,3})$ ]] ||
+                        (( BASH_REMATCH[1] > 1024 )); then
+                        argument_error '--size must be between 1 and 1024 MiB'
+                    fi
+                    requested_size=${BASH_REMATCH[1]}
+                    ;;
+            esac
+            ;;
+        *)
+            case $arg in
+                --) positional_only=true ;;
+                --force) force=true ;;
+                --bytecode-only) bytecode_args=(--bytecode-only) ;;
+                -h|--help) usage; exit 0 ;;
+                *) argument_error "unexpected option $arg" ;;
+            esac
+            ;;
+    esac
+done
+[[ -n $pak && -n $output ]] || argument_error 'an input PAK and --output WIN are required'
+
+source_dir=$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")
+input=$pak
+pak=$(realpath -e -- "$input") || fail "cannot open PAK: $input"
+[[ -f $pak ]] || fail "PAK is not a file: $pak"
+
+output_parent=$(realpath -e -- "$(dirname -- "$output")") || fail 'cannot open output directory'
+output="$output_parent/$(basename -- "$output")"
+[[ ! $output -ef $pak ]] || fail 'the output must be different from the input PAK'
+if [[ -e $output || -L $output ]] && ! "$force"; then
+    fail "output already exists: $output (use --force to replace it)"
+fi
+
+pointer_files=(ptr_gen wman hot_rext)
+pointer_source=${pointer_dir-"$source_dir/../../sQLux-master/flp1"}
+pointer_source=${pointer_source:-.}
+for name in "${pointer_files[@]}"; do
+    if [[ ! -f $pointer_source/$name ]]; then
+        [[ ! -v pointer_dir ]] || fail "Pointer Environment files are missing from $pointer_dir"
+        pointer_files=()
+        break
+    fi
+done
+if (( ${#pointer_files[@]} )); then
+    pointer_source=$(realpath -e -- "$pointer_source")
+fi
+
+if ! build_log=$(make -C "$source_dir" dizzyage .dizzy_cachetool .dizzy_gscompile 2>&1) ||
+    [[ $build_log == *'Undefined Symbol'* ]]; then
+    printf '%s\n' "$build_log" >&2
+    fail 'could not build the QDOS engine and host compiler'
+fi
+
+stage=$(mktemp -d -- "$output_parent/.dizzy-build.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+cd -- "$stage"
+
+cp -- "$pak" dizzy_pakfile
+"$source_dir/.dizzy_gscompile" dizzy_pakfile dizzy_pakfile_gs "${bytecode_args[@]}"
+"$source_dir/.dizzy_cachetool" dizzy_pakfile dizzy_pakfile_cache
+
+members=(BOOT dizzy_pakfile dizzy_pakfile_gs dizzy_pakfile_cache)
+if (( ${#pointer_files[@]} )); then
+    cp -- "$source_dir/BOOT" BOOT
+    for name in "${pointer_files[@]}"; do
+        cp -- "$pointer_source/$name" "$name"
+    done
+    members+=("${pointer_files[@]}")
+else
+    printf '%s\n' '100 EW win1_dizzyage; "win1_dizzy_pakfile"' > BOOT
+fi
+
+cp -- "$source_dir/.qdos-build/dizzyage" dizzyage
+qlzip -Q2 boot.zip dizzyage
+qlzip boot.zip "${members[@]}"
+members+=(dizzyage)
+
+mib=$((1024 * 1024))
+total=0
+for name in "${members[@]}"; do
+    bytes=$(stat -c %s -- "$name")
+    printf '%s %s\n' "$name" "$bytes"
+    total=$((total + bytes))
+done > expected
+
+size=${requested_size:-$(((total + mib - 1) / mib + 1))}
+if [[ -z $requested_size ]]; then
+    if (( size < 8 )); then
+        size=8
+    elif (( size > 1024 )); then
+        size=1024
+    fi
+fi
+
+# A partial unzip can report success. Check every member before publishing.
+while true; do
+    qxltool -w -c 'unzip boot.zip' game.win "$size" Dizzy
+    qxltool -c ls game.win > installed
+    if awk '
+        NR == FNR { expected[$1] = $2; next }
+        $1 in expected && $2 == expected[$1] { delete expected[$1] }
+        END { for (name in expected) exit 1 }
+    ' expected installed; then
+        break
+    fi
+    if [[ -n $requested_size ]] || (( size == 1024 )); then
+        fail "WIN image is incomplete at $size MiB"
+    fi
+    rm -- game.win
+    growth=$((size / 4))
+    size=$((size + (growth > 0 ? growth : 1)))
+    if (( size > 1024 )); then
+        size=1024
+    fi
+done
+
+if "$force"; then
+    mv -fT -- game.win "$output"
+else
+    ln -T -- game.win "$output"
+fi
+printf 'Created %s\n' "$output"

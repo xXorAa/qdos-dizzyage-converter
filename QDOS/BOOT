@@ -1,0 +1,5 @@
+100 REMark Load the QJump Pointer Environment before starting Dizzy
+110 LRESPR win1_ptr_gen
+120 LRESPR win1_wman
+130 LRESPR win1_hot_rext
+140 EW win1_dizzyage; "win1_dizzy_pakfile"
