@@ -53,28 +53,6 @@ Use Minerva with Toolkit II loaded for the `LRESPR` and `EW` commands.
 from WIN1 before launching the keyboard-controlled game. Pass `--ptr-dir DIR`
 to the converter to supply another set of Pointer Environment binaries.
 
-## Boot the game collection
-
-If you have an existing `dizzy_collection.win` image, mount it as WIN1
-with the same Minerva and Toolkit II settings. Use Up and Down to
-choose a game and Enter to launch it. You can also press `1` for Below The
-Ocean, `2` for Underground, or `3` for Dizzy 3.5. Press Q in a game to return
-to the launcher. Press `0` or Escape to leave the launcher.
-
-The three original PAKs share one executable. Saves in the collection use
-`ocean_`, `under_`, and `magic_` filename prefixes. The standalone images
-still use their original save filenames. The Forgotten Souls ZIP contains a
-Windows executable and supplies no standalone PAK for this collection.
-
-The converter uses a host C compiler and zlib to generate a `_cache` file
-alongside each original PAK. It stores converted tiles, pre-rendered static
-room backgrounds and collision maps, and the draw order for animated
-scenery. It also stores Mode 8 words for rooms with synchronised animated
-scenery and Mode 8 masks for small sprites. The runtime checks that the cache belongs to the mounted PAK.
-Removing the cache file restores direct loading from the original PAK.
-Caches built before opaque tile rendering was supported are rebuilt by the
-generator. The runtime reads the original PAK if an older cache is present.
-
 ## Convert a PAK on Linux
 
 From the repository root, run:
@@ -107,6 +85,15 @@ checks every packaged file's size before publishing the image. Use
 At runtime the 68000/68008 loader validates those blocks against the
 bytecode before executing them. CPUs reported as newer use the portable
 runtime dispatch.
+
+The converter uses a host C compiler and zlib to generate a `_cache` file
+alongside each original PAK. It stores converted tiles, pre-rendered static
+room backgrounds and collision maps, and the draw order for animated
+scenery. It also stores Mode 8 words for rooms with synchronised animated
+scenery and Mode 8 masks for small sprites. The runtime checks that the cache belongs to the mounted PAK.
+Removing the cache file restores direct loading from the original PAK.
+Caches built before opaque tile rendering was supported are rebuilt by the
+generator. The runtime reads the original PAK if an older cache is present.
 
 The QDOS runtime uses the original script sources if the bytecode
 cache is missing, damaged, or belongs to a different PAK. The converter
